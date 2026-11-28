@@ -8869,6 +8869,14 @@ static bool create_table_impl(
 
   if (check_engine(thd, db, table_name, create_info)) return true;
 
+  // Only MyRocks removes deleted data within a delete persistence threshold.
+  if (create_info->dpt != 0 &&
+      create_info->db_type->db_type != DB_TYPE_ROCKSDB) {
+    my_error(ER_ILLEGAL_HA_CREATE_OPTION, MYF(0),
+             ha_resolve_storage_engine_name(create_info->db_type), "DPT");
+    return true;
+  }
+
   // Secondary engine cannot be defined for temporary tables.
   if (create_info->secondary_engine.str != nullptr &&
       create_info->options & HA_LEX_CREATE_TMP_TABLE) {

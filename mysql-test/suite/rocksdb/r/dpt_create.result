@@ -21,3 +21,17 @@ WHERE TABLE_SCHEMA = 'test' AND TABLE_NAME = 't1';
 CREATE_OPTIONS
 dpt=5000000000
 DROP TABLE t1;
+# Only RocksDB tables take a DPT.
+CREATE TABLE t1 (a INT PRIMARY KEY) ENGINE=InnoDB DPT=10;
+ERROR HY000: Table storage engine 'InnoDB' does not support the create option 'DPT'
+CREATE TABLE t1 (a INT PRIMARY KEY) ENGINE=rocksdb DPT=10;
+ALTER TABLE t1 ENGINE=InnoDB;
+ERROR HY000: Table storage engine 'InnoDB' does not support the create option 'DPT'
+ALTER TABLE t1 ENGINE=InnoDB, DPT=0;
+SHOW CREATE TABLE t1;
+Table	Create Table
+t1	CREATE TABLE `t1` (
+  `a` int NOT NULL,
+  PRIMARY KEY (`a`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+DROP TABLE t1;
