@@ -3816,10 +3816,11 @@ class Rdb_transaction {
   */
   std::vector<uint64_t> m_uncommitted_delete_dpts;
 
+ public:
+  bool has_source_statement_dpt() const { return m_has_source_statement_dpt; }
+
  protected:
   Rdb_io_perf *m_tbl_io_perf;
-
-  bool has_source_statement_dpt() const { return m_has_source_statement_dpt; }
 
   /* Call when the batch of table_type starts empty. */
   void reset_delete_dpt(TABLE_TYPE table_type) {
@@ -13451,13 +13452,22 @@ static bool commit_in_the_middle(THD *thd) {
 
 /*
   Executing bulk commit if it should.
-  @retval true if bulk commit failed
-  @retval false if bulk commit was skipped or succeeded
+  @return HA_EXIT_SUCCESS if bulk commit was skipped or succeeded, or the
+          error otherwise
 */
-bool ha_rocksdb::do_bulk_commit(Rdb_transaction *const tx) {
-  return commit_in_the_middle(table->in_use) &&
-         tx->get_write_count() >= THDVAR(table->in_use, bulk_load_size) &&
-         tx->flush_batch(TABLE_TYPE::USER_TABLE);
+int ha_rocksdb::do_bulk_commit(Rdb_transaction *const tx) {
+  if (!commit_in_the_middle(table->in_use) ||
+      tx->get_write_count() < THDVAR(table->in_use, bulk_load_size)) {
+    return HA_EXIT_SUCCESS;
+  }
+  // A binlogged WITH DPT must reach prepare in the same batch as its rows. It
+  // is rejected with commit in the middle on, see set_delete_dpt, which can
+  // also be turned on after it.
+  if (tx->has_source_statement_dpt()) {
+    return HA_ERR_UNSUPPORTED;
+  }
+  return tx->flush_batch(TABLE_TYPE::USER_TABLE) ? HA_ERR_ROCKSDB_BULK_LOAD
+                                                 : HA_EXIT_SUCCESS;
 }
 /*
   Commits the write batch accumulated so far.
@@ -14683,8 +14693,8 @@ int ha_rocksdb::update_write_row(const uchar *const old_data,
 
   row_info.tx->log_table_write_op(m_tbl_def);
 
-  if (do_bulk_commit(row_info.tx)) {
-    DBUG_RETURN(HA_ERR_ROCKSDB_BULK_LOAD);
+  if (const int rc = do_bulk_commit(row_info.tx)) {
+    DBUG_RETURN(rc);
   }
 
   if (do_intrinsic_table_commit(row_info.tx)) {
@@ -15132,8 +15142,8 @@ int ha_rocksdb::delete_row(const uchar *const buf) {
   tx->incr_delete_count(m_tbl_def->get_table_type());
   tx->log_table_write_op(m_tbl_def);
 
-  if (do_bulk_commit(tx)) {
-    DBUG_RETURN(HA_ERR_ROCKSDB_BULK_LOAD);
+  if (const int rc = do_bulk_commit(tx)) {
+    DBUG_RETURN(rc);
   }
 
   if (do_intrinsic_table_commit(tx)) {
