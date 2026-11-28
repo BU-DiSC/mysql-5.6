@@ -5783,6 +5783,15 @@ bool Rdb_dict_manager::get_index_info(
     index_info->m_index_dict_version = rdb_netbuf_to_uint16(val);
     ptr += RDB_SIZEOF_INDEX_INFO_VERSION;
 
+    // Debug builds can read like a server from before the delete persistence
+    // threshold (DPT), which fails on records in the DPT layout.
+    DBUG_EXECUTE_IF("rocksdb_index_info_reject_dpt", {
+      if (index_info->m_index_dict_version ==
+          Rdb_key_def::INDEX_INFO_VERSION_DPT) {
+        index_info->m_index_dict_version = 0;
+      }
+    });
+
     switch (index_info->m_index_dict_version) {
       case Rdb_key_def::INDEX_INFO_VERSION_FIELD_FLAGS:
       case Rdb_key_def::INDEX_INFO_VERSION_DPT: {

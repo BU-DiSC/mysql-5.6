@@ -19,12 +19,20 @@ SELECT * FROM t1;
 SELECT * FROM t2;
 SELECT TABLE_NAME, INDEX_NAME, DPT FROM information_schema.rocksdb_ddl
   WHERE TABLE_NAME IN ('t1', 't2') ORDER BY TABLE_NAME, INDEX_NAME;
+DROP TABLE t2;
+
+--echo # A server that cannot read the DPT layout still loads t1.
+--let $restart_parameters = restart: --debug=d,rocksdb_index_info_reject_dpt
+--source include/restart_mysqld.inc
+SELECT * FROM t1;
 
 --echo # Setting a DPT writes the records in the new layout.
+--let $restart_parameters =
+--source include/restart_mysqld.inc
 ALTER TABLE t1 DPT=100;
 --source include/restart_mysqld.inc
 SELECT * FROM t1;
 SELECT TABLE_NAME, INDEX_NAME, DPT FROM information_schema.rocksdb_ddl
   WHERE TABLE_NAME = 't1' ORDER BY INDEX_NAME;
 
-DROP TABLE t1, t2;
+DROP TABLE t1;

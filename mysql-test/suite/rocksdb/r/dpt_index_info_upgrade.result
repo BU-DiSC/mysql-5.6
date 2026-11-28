@@ -20,7 +20,15 @@ t1	b	0
 t1	PRIMARY	0
 t2	b	50
 t2	PRIMARY	50
+DROP TABLE t2;
+# A server that cannot read the DPT layout still loads t1.
+# restart: --debug=d,rocksdb_index_info_reject_dpt
+SELECT * FROM t1;
+a	b
+1	1
+2	2
 # Setting a DPT writes the records in the new layout.
+# restart
 ALTER TABLE t1 DPT=100;
 # restart
 SELECT * FROM t1;
@@ -32,4 +40,4 @@ WHERE TABLE_NAME = 't1' ORDER BY INDEX_NAME;
 TABLE_NAME	INDEX_NAME	DPT
 t1	b	100
 t1	PRIMARY	100
-DROP TABLE t1, t2;
+DROP TABLE t1;
