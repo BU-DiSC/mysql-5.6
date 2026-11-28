@@ -1,0 +1,80 @@
+--source include/have_rocksdb.inc
+--source include/have_binlog_format_row.inc
+--source include/master-slave.inc
+
+# Strict snapshots kill client connections on a replica, but not the
+# replication applier. Killing the applier would stop replication, so an
+# applier snapshot can outlive the delete persistence threshold (DPT) of a
+# delete written on the replica after it.
+
+connection master;
+CREATE TABLE t (id INT PRIMARY KEY, v INT) ENGINE=ROCKSDB;
+CREATE TABLE d (id INT PRIMARY KEY) ENGINE=ROCKSDB;
+INSERT INTO t VALUES (1, 0);
+INSERT INTO d VALUES (1), (2);
+--source include/sync_slave_sql_with_master.inc
+
+connection slave;
+--disable_query_log
+call mtr.add_suppression("Killed connection .*rocksdb_dpt_strict_snapshots");
+--enable_query_log
+SET @saved_lock_wait_timeout = @@global.rocksdb_lock_wait_timeout;
+SET GLOBAL rocksdb_lock_wait_timeout = 30;
+--disable_result_log
+--source include/stop_slave_sql.inc
+--source include/start_slave_sql.inc
+--enable_result_log
+--let $kills = query_get_value(SHOW GLOBAL STATUS LIKE 'rocksdb_dpt_snapshot_kills', Value, 1)
+
+--echo # Hold the applier in a lock wait.
+connect (con1, 127.0.0.1, root,,test,$SLAVE_MYPORT,);
+# Read committed holds no snapshot between statements, so only the applier
+# has an old snapshot.
+SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
+BEGIN;
+SELECT * FROM t WHERE id = 1 FOR UPDATE;
+
+connection master;
+UPDATE t SET v = 1 WHERE id = 1;
+
+connection slave;
+--let $wait_condition = SELECT COUNT(*) = 1 FROM information_schema.rocksdb_trx WHERE waiting_key != ''
+--source include/wait_condition.inc
+
+--echo # A client snapshot as old as the applier's, as a control.
+connect (con2, 127.0.0.1, root,,test,$SLAVE_MYPORT,);
+START TRANSACTION WITH CONSISTENT SNAPSHOT;
+SELECT * FROM d;
+
+connection slave;
+--echo # A DPT delete on the replica, after both snapshots were taken.
+DELETE FROM d WHERE id = 1 WITH DPT=2;
+--let $wait_condition = SELECT variable_value > $kills FROM performance_schema.global_status WHERE variable_name = 'rocksdb_dpt_snapshot_kills'
+--source include/wait_condition.inc
+--sleep 2
+
+--echo # The client is killed.
+connection con2;
+--error 2006,2013,4031
+SELECT * FROM d;
+disconnect con2;
+
+connection con1;
+COMMIT;
+disconnect con1;
+
+connection master;
+--source include/sync_slave_sql_with_master.inc
+
+connection slave;
+--echo # Only the client was killed. The applier applied the update.
+--let $kills_now = query_get_value(SHOW GLOBAL STATUS LIKE 'rocksdb_dpt_snapshot_kills', Value, 1)
+--disable_query_log
+--eval SELECT $kills_now - $kills AS kills
+--enable_query_log
+SELECT * FROM t;
+SET GLOBAL rocksdb_lock_wait_timeout = @saved_lock_wait_timeout;
+
+connection master;
+DROP TABLE t, d;
+--source include/rpl_end.inc

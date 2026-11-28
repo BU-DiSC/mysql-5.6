@@ -15211,7 +15211,9 @@ int ha_rocksdb::set_delete_dpt(Rdb_transaction *const tx) {
   of backups, are not covered. Deletes are noted when they commit, and the
   check runs once a second, so a snapshot may outlive the margin by about a
   second. A connection that releases its snapshot after the check but before
-  the kill is killed all the same.
+  the kill is killed all the same. Replication appliers are not killed, since
+  that would stop replication, so an applier that waits or runs long keeps its
+  snapshot, and the tombstones behind it, past the threshold.
 
   Replicas track committed delete thresholds against their local snapshot
   times. The source start time is used separately for FADE scheduling.
@@ -15267,6 +15269,11 @@ static void rdb_kill_snapshots_past_dpt() {
     void process_tran(const Rdb_transaction *const tx) override {
       const std::int64_t ts = tx->get_snapshot_ts();
       if (ts <= 0 || m_now <= ts) {
+        return;
+      }
+      // Killing a replication applier would stop replication, so its
+      // snapshots may outlive the threshold.
+      if (tx->get_thd()->slave_thread) {
         return;
       }
       const uint64_t snapshot_age = static_cast<uint64_t>(m_now - ts);

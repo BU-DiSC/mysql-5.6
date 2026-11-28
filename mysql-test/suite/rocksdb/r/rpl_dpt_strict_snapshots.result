@@ -1,0 +1,43 @@
+include/master-slave.inc
+Warnings:
+Note	####	Sending passwords in plain text without SSL/TLS is extremely insecure.
+Note	####	Storing MySQL user name or password information in the master info repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START SLAVE; see the 'START SLAVE Syntax' in the MySQL Manual for more information.
+[connection master]
+CREATE TABLE t (id INT PRIMARY KEY, v INT) ENGINE=ROCKSDB;
+CREATE TABLE d (id INT PRIMARY KEY) ENGINE=ROCKSDB;
+INSERT INTO t VALUES (1, 0);
+INSERT INTO d VALUES (1), (2);
+include/sync_slave_sql_with_master.inc
+SET @saved_lock_wait_timeout = @@global.rocksdb_lock_wait_timeout;
+SET GLOBAL rocksdb_lock_wait_timeout = 30;
+include/stop_slave_sql.inc
+include/start_slave_sql.inc
+# Hold the applier in a lock wait.
+SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
+BEGIN;
+SELECT * FROM t WHERE id = 1 FOR UPDATE;
+id	v
+1	0
+UPDATE t SET v = 1 WHERE id = 1;
+# A client snapshot as old as the applier's, as a control.
+START TRANSACTION WITH CONSISTENT SNAPSHOT;
+SELECT * FROM d;
+id
+1
+2
+# A DPT delete on the replica, after both snapshots were taken.
+DELETE FROM d WHERE id = 1 WITH DPT=2;
+# The client is killed.
+SELECT * FROM d;
+Got one of the listed errors
+COMMIT;
+include/sync_slave_sql_with_master.inc
+# Only the client was killed. The applier applied the update.
+kills
+1
+SELECT * FROM t;
+id	v
+1	1
+SET GLOBAL rocksdb_lock_wait_timeout = @saved_lock_wait_timeout;
+DROP TABLE t, d;
+include/rpl_end.inc
