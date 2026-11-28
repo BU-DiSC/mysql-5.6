@@ -5704,18 +5704,22 @@ void Rdb_dict_manager::add_or_update_index_cf_mapping(
 
   Rdb_buf_writer<256> value_writer;
 
-  // Debug builds can write the layout from before the delete persistence
-  // threshold, to test that it still loads.
-  bool without_dpt = false;
-  DBUG_EXECUTE_IF("rocksdb_index_info_without_dpt", without_dpt = true;);
-  value_writer.write_uint16(without_dpt
-                                ? Rdb_key_def::INDEX_INFO_VERSION_FIELD_FLAGS
-                                : Rdb_key_def::INDEX_INFO_VERSION_LATEST);
+  // Indexes without a delete persistence threshold (DPT) keep the
+  // FIELD_FLAGS layout, which servers from before the DPT can read.
+  const bool has_dpt = index_info->m_dpt != 0;
+  // Debug builds can write a DPT in the FIELD_FLAGS layout, as early builds
+  // with the DPT did, to test that it still loads.
+  bool dpt_in_field_flags = false;
+  DBUG_EXECUTE_IF("rocksdb_index_info_dpt_in_field_flags",
+                  dpt_in_field_flags = true;);
+  value_writer.write_uint16(has_dpt && !dpt_in_field_flags
+                                ? Rdb_key_def::INDEX_INFO_VERSION_DPT
+                                : Rdb_key_def::INDEX_INFO_VERSION_FIELD_FLAGS);
   value_writer.write_byte(index_info->m_index_type);
   value_writer.write_uint16(index_info->m_kv_version);
   value_writer.write_uint32(index_info->m_index_flags);
   value_writer.write_uint64(index_info->m_ttl_duration);
-  if (!without_dpt) {
+  if (has_dpt) {
     value_writer.write_uint64(index_info->m_dpt);
   }
 
@@ -5782,14 +5786,19 @@ bool Rdb_dict_manager::get_index_info(
     switch (index_info->m_index_dict_version) {
       case Rdb_key_def::INDEX_INFO_VERSION_FIELD_FLAGS:
       case Rdb_key_def::INDEX_INFO_VERSION_DPT: {
-        // Records written before the delete persistence threshold have none.
-        const bool has_dpt = index_info->m_index_dict_version ==
-                             Rdb_key_def::INDEX_INFO_VERSION_DPT;
-        /* Sanity check to prevent reading bogus TTL record. */
-        if (value.size() !=
+        const size_t size_without_dpt =
             RDB_SIZEOF_INDEX_INFO_VERSION + RDB_SIZEOF_INDEX_TYPE +
-                RDB_SIZEOF_KV_VERSION + RDB_SIZEOF_INDEX_FLAGS +
-                ROCKSDB_SIZEOF_TTL_RECORD + (has_dpt ? ROCKSDB_SIZEOF_DPT : 0)) {
+            RDB_SIZEOF_KV_VERSION + RDB_SIZEOF_INDEX_FLAGS +
+            ROCKSDB_SIZEOF_TTL_RECORD;
+        // A FIELD_FLAGS record has no delete persistence threshold (DPT),
+        // except from early builds with the DPT, which appended one to it.
+        const bool has_dpt =
+            value.size() == size_without_dpt + ROCKSDB_SIZEOF_DPT;
+        /* Sanity check to prevent reading bogus TTL record. */
+        if (index_info->m_index_dict_version ==
+                    Rdb_key_def::INDEX_INFO_VERSION_DPT
+                ? !has_dpt
+                : !has_dpt && value.size() != size_without_dpt) {
           error = true;
           break;
         }

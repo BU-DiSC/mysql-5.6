@@ -539,7 +539,8 @@ class Rdb_key_def {
     // are turned on or off.
     INDEX_INFO_VERSION_FIELD_FLAGS,
     // This changes the data format to include an 8 byte delete persistence
-    // threshold after the TTL duration.
+    // threshold after the TTL duration. Indexes without a threshold are
+    // still written with INDEX_INFO_VERSION_FIELD_FLAGS.
     INDEX_INFO_VERSION_DPT,
     // This normally point to the latest (currently it does).
     INDEX_INFO_VERSION_LATEST = INDEX_INFO_VERSION_DPT,
