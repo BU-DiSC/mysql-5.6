@@ -1426,10 +1426,10 @@ enum {
   INDEX_TYPE,
   KV_FORMAT_VERSION,
   TTL_DURATION,
-  DPT,
   INDEX_FLAGS,
   CF,
-  AUTO_INCREMENT
+  AUTO_INCREMENT,
+  DPT
 };
 }  // namespace RDB_DDL_FIELD
 
@@ -1445,11 +1445,11 @@ static ST_FIELD_INFO rdb_i_s_ddl_fields_info[] = {
     ROCKSDB_FIELD_INFO("KV_FORMAT_VERSION", sizeof(uint16_t), MYSQL_TYPE_SHORT,
                        0),
     ROCKSDB_FIELD_INFO("TTL_DURATION", sizeof(uint64), MYSQL_TYPE_LONGLONG, 0),
-    ROCKSDB_FIELD_INFO("DPT", sizeof(uint64), MYSQL_TYPE_LONGLONG, 0),
     ROCKSDB_FIELD_INFO("INDEX_FLAGS", sizeof(uint64), MYSQL_TYPE_LONGLONG, 0),
     ROCKSDB_FIELD_INFO("CF", NAME_LEN + 1, MYSQL_TYPE_STRING, 0),
     ROCKSDB_FIELD_INFO("AUTO_INCREMENT", sizeof(uint64_t), MYSQL_TYPE_LONGLONG,
                        MY_I_S_MAYBE_NULL | MY_I_S_UNSIGNED),
+    ROCKSDB_FIELD_INFO("DPT", sizeof(uint64), MYSQL_TYPE_LONGLONG, 0),
     ROCKSDB_FIELD_INFO_END};
 
 int Rdb_ddl_scanner::add_table(Rdb_tbl_def *tdef) {
