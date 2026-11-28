@@ -1,0 +1,13 @@
+CREATE TABLE t1 (a INT PRIMARY KEY, b INT, c INT, KEY (b), KEY (c))
+ENGINE=rocksdb DPT=100;
+INSERT INTO t1 VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3);
+# Hold the drop index thread before it compacts the first index.
+SET GLOBAL debug = '+d,rocksdb_drop_index_before_compact';
+DROP TABLE t1;
+SET DEBUG_SYNC = 'now WAIT_FOR drop_compacting';
+# The range deletions of all three indexes are written.
+markers_written
+3
+SET GLOBAL debug = '-d,rocksdb_drop_index_before_compact';
+SET DEBUG_SYNC = 'now SIGNAL drop_go';
+SET DEBUG_SYNC = 'RESET';

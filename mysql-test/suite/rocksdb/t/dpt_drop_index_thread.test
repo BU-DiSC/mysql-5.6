@@ -1,0 +1,32 @@
+--source include/have_debug.inc
+--source include/have_debug_sync.inc
+--source include/have_rocksdb.inc
+
+# The drop index thread writes the range deletions for every dropped index
+# with a delete persistence threshold (DPT) before it compacts any of them.
+# Compacting one index can take seconds, so writing the range deletions one
+# index at a time would start the threshold of the later indexes late.
+
+CREATE TABLE t1 (a INT PRIMARY KEY, b INT, c INT, KEY (b), KEY (c))
+  ENGINE=rocksdb DPT=100;
+INSERT INTO t1 VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3);
+
+--let $dpt_markers = query_get_value(SHOW GLOBAL STATUS LIKE 'rocksdb_delete_dpt_markers', Value, 1)
+
+--echo # Hold the drop index thread before it compacts the first index.
+SET GLOBAL debug = '+d,rocksdb_drop_index_before_compact';
+DROP TABLE t1;
+SET DEBUG_SYNC = 'now WAIT_FOR drop_compacting';
+
+--echo # The range deletions of all three indexes are written.
+--let $dpt_markers_now = query_get_value(SHOW GLOBAL STATUS LIKE 'rocksdb_delete_dpt_markers', Value, 1)
+--disable_query_log
+--eval SELECT $dpt_markers_now - $dpt_markers AS markers_written
+--enable_query_log
+
+SET GLOBAL debug = '-d,rocksdb_drop_index_before_compact';
+SET DEBUG_SYNC = 'now SIGNAL drop_go';
+
+--let $wait_condition = SELECT COUNT(*) = 0 FROM information_schema.rocksdb_global_info WHERE TYPE = 'DDL_DROP_INDEX_ONGOING'
+--source include/wait_condition.inc
+SET DEBUG_SYNC = 'RESET';

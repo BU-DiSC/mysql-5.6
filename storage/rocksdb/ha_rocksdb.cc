@@ -16252,6 +16252,28 @@ void Rdb_drop_index_thread::run() {
           read_opts.timestamp = &rocksdb_max_timestamp_slice;
         }
 
+        // Compaction removes the data without writing tombstones, so nothing
+        // bounds how long it, or the WAL holding it, stays. Range deletions
+        // with the threshold do. They are written for every index before any
+        // is compacted, since compacting one index can take seconds and the
+        // threshold counts from the write.
+        for (const auto &d : indices) {
+          if (dpt_written.count(d) != 0 ||
+              local_dict_manager->get_dropped_cf(d.cf_id)) {
+            continue;
+          }
+          const uint64_t dpt = local_dict_manager->get_drop_index_dpt(d);
+          bool written = true;
+          if (dpt > 0) {
+            delete_range({d}, dpt, &written);
+          }
+          // A failed write is retried on the next pass, if the index is not
+          // removed by then.
+          if (written) {
+            dpt_written.insert(d);
+          }
+        }
+
         for (const auto d : indices) {
           uint32 cf_flags = 0;
           if (!local_dict_manager->get_cf_flags(d.cf_id, &cf_flags)) {
@@ -16270,27 +16292,23 @@ void Rdb_drop_index_thread::run() {
             continue;
           }
 
-          // Compaction removes the data without writing tombstones, so
-          // nothing bounds how long it, or the WAL holding it, stays. Range
-          // deletions with the threshold do.
-          if (dpt_written.count(d) == 0) {
-            const uint64_t dpt = local_dict_manager->get_drop_index_dpt(d);
-            bool written = true;
-            if (dpt > 0) {
-              delete_range({d}, dpt, &written);
-            }
-            // A failed write is retried on the next pass, if the index is not
-            // removed by then.
-            if (written) {
-              dpt_written.insert(d);
-            }
-          }
-
           const bool is_reverse_cf = cf_flags & Rdb_key_def::REVERSE_CF_FLAG;
 
           uchar buf[Rdb_key_def::INDEX_NUMBER_SIZE * 2];
           rocksdb::Range range = get_range(
               d.index_id, buf, is_reverse_cf ? 1 : 0, is_reverse_cf ? 0 : 1);
+
+          DBUG_EXECUTE_IF("rocksdb_drop_index_before_compact", {
+            THD *thd = new THD();
+            thd->thread_stack = reinterpret_cast<char *>(&(thd));
+            thd->store_globals();
+
+            const char act[] = "now signal drop_compacting wait_for drop_go";
+            assert(!debug_sync_set_action(thd, STRING_WITH_LEN(act)));
+
+            thd->restore_globals();
+            delete thd;
+          });
 
           rocksdb::Status status = DeleteFilesInRange(
               rdb->GetBaseDB(), cfh, &range.start, &range.limit);
