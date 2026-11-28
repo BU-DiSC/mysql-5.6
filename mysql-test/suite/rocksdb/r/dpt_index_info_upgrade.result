@@ -1,0 +1,27 @@
+SET GLOBAL debug = '+d,rocksdb_index_info_without_dpt';
+CREATE TABLE t1 (a INT PRIMARY KEY, b INT, KEY (b)) ENGINE=rocksdb;
+SET GLOBAL debug = '-d,rocksdb_index_info_without_dpt';
+INSERT INTO t1 VALUES (1, 1), (2, 2);
+# restart
+SELECT * FROM t1;
+a	b
+1	1
+2	2
+SELECT INDEX_NAME, DPT FROM information_schema.rocksdb_ddl
+WHERE TABLE_NAME = 't1' ORDER BY INDEX_NAME;
+INDEX_NAME	DPT
+b	0
+PRIMARY	0
+# Setting a DPT writes the records in the new layout.
+ALTER TABLE t1 DPT=100;
+# restart
+SELECT * FROM t1;
+a	b
+1	1
+2	2
+SELECT INDEX_NAME, DPT FROM information_schema.rocksdb_ddl
+WHERE TABLE_NAME = 't1' ORDER BY INDEX_NAME;
+INDEX_NAME	DPT
+b	100
+PRIMARY	100
+DROP TABLE t1;

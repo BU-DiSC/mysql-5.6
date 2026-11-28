@@ -538,8 +538,11 @@ class Rdb_key_def {
     // which will indicate in the future whether TTL or other special fields
     // are turned on or off.
     INDEX_INFO_VERSION_FIELD_FLAGS,
+    // This changes the data format to include an 8 byte delete persistence
+    // threshold after the TTL duration.
+    INDEX_INFO_VERSION_DPT,
     // This normally point to the latest (currently it does).
-    INDEX_INFO_VERSION_LATEST = INDEX_INFO_VERSION_FIELD_FLAGS,
+    INDEX_INFO_VERSION_LATEST = INDEX_INFO_VERSION_DPT,
   };
 
   // MyRocks index types

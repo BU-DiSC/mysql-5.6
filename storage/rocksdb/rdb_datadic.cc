@@ -5704,12 +5704,20 @@ void Rdb_dict_manager::add_or_update_index_cf_mapping(
 
   Rdb_buf_writer<256> value_writer;
 
-  value_writer.write_uint16(Rdb_key_def::INDEX_INFO_VERSION_LATEST);
+  // Debug builds can write the layout from before the delete persistence
+  // threshold, to test that it still loads.
+  bool without_dpt = false;
+  DBUG_EXECUTE_IF("rocksdb_index_info_without_dpt", without_dpt = true;);
+  value_writer.write_uint16(without_dpt
+                                ? Rdb_key_def::INDEX_INFO_VERSION_FIELD_FLAGS
+                                : Rdb_key_def::INDEX_INFO_VERSION_LATEST);
   value_writer.write_byte(index_info->m_index_type);
   value_writer.write_uint16(index_info->m_kv_version);
   value_writer.write_uint32(index_info->m_index_flags);
   value_writer.write_uint64(index_info->m_ttl_duration);
-  value_writer.write_uint64(index_info->m_dpt);
+  if (!without_dpt) {
+    value_writer.write_uint64(index_info->m_dpt);
+  }
 
   batch.Put(m_system_cfh, key_writer.to_slice(), value_writer.to_slice());
 }
@@ -5773,11 +5781,15 @@ bool Rdb_dict_manager::get_index_info(
 
     switch (index_info->m_index_dict_version) {
       case Rdb_key_def::INDEX_INFO_VERSION_FIELD_FLAGS:
+      case Rdb_key_def::INDEX_INFO_VERSION_DPT: {
+        // Records written before the delete persistence threshold have none.
+        const bool has_dpt = index_info->m_index_dict_version ==
+                             Rdb_key_def::INDEX_INFO_VERSION_DPT;
         /* Sanity check to prevent reading bogus TTL record. */
         if (value.size() !=
             RDB_SIZEOF_INDEX_INFO_VERSION + RDB_SIZEOF_INDEX_TYPE +
                 RDB_SIZEOF_KV_VERSION + RDB_SIZEOF_INDEX_FLAGS +
-                ROCKSDB_SIZEOF_TTL_RECORD + ROCKSDB_SIZEOF_DPT) {
+                ROCKSDB_SIZEOF_TTL_RECORD + (has_dpt ? ROCKSDB_SIZEOF_DPT : 0)) {
           error = true;
           break;
         }
@@ -5789,9 +5801,10 @@ bool Rdb_dict_manager::get_index_info(
         ptr += RDB_SIZEOF_INDEX_FLAGS;
         index_info->m_ttl_duration = rdb_netbuf_to_uint64(ptr);
         ptr += ROCKSDB_SIZEOF_TTL_RECORD;
-        index_info->m_dpt = rdb_netbuf_to_uint64(ptr);
+        index_info->m_dpt = has_dpt ? rdb_netbuf_to_uint64(ptr) : 0;
         found = true;
         break;
+      }
 
       default:
         error = true;
