@@ -11,3 +11,10 @@ CREATE TABLE t1 (
 ) ENGINE=rocksdb DPT=10;
 
 drop table t1;
+--echo # DPT is not a reserved word.
+CREATE TABLE dpt (dpt INT PRIMARY KEY) ENGINE=rocksdb DPT=10;
+INSERT INTO dpt (dpt) VALUES (1), (2);
+SELECT dpt FROM dpt ORDER BY dpt;
+DELETE FROM dpt WHERE dpt = 1 WITH DPT=5;
+SELECT dpt AS dpt FROM dpt;
+DROP TABLE dpt;

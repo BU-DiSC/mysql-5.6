@@ -1393,7 +1393,7 @@ void warn_about_deprecated_binary(THD *thd)
 %token<lexer.keyword> GENERATE_SYM               1203   /* MYSQL */
 %token<lexer.keyword> BULK_LOAD_SYM               1204   /* MYSQL */
 
-%token<lexer.keyword> DPT_SYM                    1205   /* BU-DISC-R */
+%token<lexer.keyword> DPT_SYM                    1205   /* BU-DISC */
 
 /*
   Precedence rules used to resolve the ambiguity when using keywords as idents
@@ -15908,6 +15908,7 @@ ident_keywords_unambiguous:
         | DISABLE_SYM
         | DISCARD_SYM
         | DISK_SYM
+        | DPT_SYM
         | DUMPFILE
         | DUPLICATE_SYM
         | DYNAMIC_SYM
