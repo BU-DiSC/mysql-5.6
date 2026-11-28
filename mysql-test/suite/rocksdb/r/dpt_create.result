@@ -14,3 +14,10 @@ SELECT dpt AS dpt FROM dpt;
 dpt
 2
 DROP TABLE dpt;
+# A DPT above 32 bits is shown in full.
+CREATE TABLE t1 (a INT PRIMARY KEY) ENGINE=rocksdb DPT=5000000000;
+SELECT CREATE_OPTIONS FROM information_schema.tables
+WHERE TABLE_SCHEMA = 'test' AND TABLE_NAME = 't1';
+CREATE_OPTIONS
+dpt=5000000000
+DROP TABLE t1;
